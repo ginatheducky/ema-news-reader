@@ -375,5 +375,331 @@ struct NewsStoreTests {
         #expect(!store.isLoading)
         #expect(store.lastSuccessfulCheck == firstCheck)
     }
+    
+    
+    @MainActor
+    @Test func successfulRefreshSavesSnapshot() async throws {
+        let url = try #require(URL(string: "https://example.com/news"))
+        let json = """
+        {
+          "meta": {
+            "total_records": 1,
+            "timestamp": "2026-11-08T18:02:08Z"
+          },
+          "data": [
+            {
+              "title": "Example news",
+              "press_release": "Yes",
+              "related_medicine_referral": "",
+              "categories": "Veterinary; Human; ",
+              "topics": "",
+              "news_summary": "Example summary",
+              "first_published_date": "06/11/2026",
+              "last_updated_date": "",
+              "news_url": "https://www.ema.europa.eu/en/news/example"
+            }
+          ]
+        }
+        """
+        
+        let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
+        
+        let client = EMAClient(request: { _ in
+            (Data(json.utf8), response)
+        })
+        
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("news-snapshot-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL)}
+        
+        let snapshotStore = NewsFeedSnapshotStore(fileURL: fileURL)
+        let checkedAt = Date(timeIntervalSince1970: 1_000)
+        
+        let store = NewsStore(
+            loader: NewsFeedLoader(client: client),
+            now: { checkedAt },
+            snapshotStore: snapshotStore
+        )
+        
+        await store.refresh(from: url)
+        
+        let loadedSnapshot = try await snapshotStore.load()
+        let savedSnapshot = try #require(loadedSnapshot)
+        let savedArticle = try #require(savedSnapshot.items.first)
+        
+        #expect(savedArticle.title == "Example news")
+        #expect(savedSnapshot.exportTimestamp == "2026-11-08T18:02:08Z")
+        #expect(savedSnapshot.lastSuccessfulCheck == checkedAt)
+        #expect(store.lastSaveError == nil)
+    }
+    
+    
+    @MainActor
+    @Test func keepsDownloadedFeedWhenSnapshotSaveFails() async throws {
+        let url = try #require(URL(string: "https://example.com/news"))
+        let json = """
+        {
+          "meta": {
+            "total_records": 1,
+            "timestamp": "2026-11-08T18:02:08Z"
+          },
+          "data": [
+            {
+              "title": "Example news",
+              "press_release": "Yes",
+              "related_medicine_referral": "",
+              "categories": "Veterinary; Human; ",
+              "topics": "",
+              "news_summary": "Example summary",
+              "first_published_date": "06/11/2026",
+              "last_updated_date": "",
+              "news_url": "https://www.ema.europa.eu/en/news/example"
+            }
+          ]
+        }
+        """
+        
+        let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
+        
+        let client = EMAClient(request: { _ in
+            (Data(json.utf8), response)
+        })
+        
+        let missingDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("missing-\(UUID().uuidString)", isDirectory: true)
+        let fileURL = missingDirectory.appendingPathComponent("news-snapshot.json")
+        defer { try? FileManager.default.removeItem(at: missingDirectory) }
+        
+        let snapshotStore = NewsFeedSnapshotStore(fileURL: fileURL)
+        let checkedAt = Date(timeIntervalSince1970: 1_000)
+        
+        let store = NewsStore(
+            loader: NewsFeedLoader(client: client),
+            now: { checkedAt },
+            snapshotStore: snapshotStore
+        )
+        
+        await store.refresh(from: url)
+        
+        let article = try #require(store.feed?.items.first)
+        
+        #expect(article.title == "Example news")
+        #expect(store.lastSuccessfulCheck == checkedAt)
+        #expect(store.lastError == nil)
+        #expect(store.lastSaveError != nil)
+        #expect(store.isLoading == false)
+
+    }
+    
+    @MainActor
+    @Test func restoresSavedFeedWithoutDownloading() async throws {
+        // Prepare one saved article and snapshot.
+        let item = NewsItem(
+            title: "Older article",
+            pressRelease: false,
+            relatedMedicineReferral: [],
+            categories: ["Human"],
+            topics: ["Safety"],
+            newsSummary: nil,
+            firstPublishedDate: Date(timeIntervalSince1970: 0),
+            lastUpdatedDate: nil,
+            newsURL: try #require(URL(string: "https://example.com/news/older"))
+        )
+        
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("news-snapshot-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        
+        let snapshotStore = NewsFeedSnapshotStore(fileURL: fileURL)
+        let snapshot = NewsFeedSnapshot(
+            schemaVersion: 1,
+            items: [item],
+            exportTimestamp: "2026-11-08T18:02:08Z",
+            totalRecords: 2,
+            lastSuccessfulCheck: Date(timeIntervalSince1970: 0)
+        )
+        
+        try await snapshotStore.save(snapshot)
+        
+        let client = EMAClient(request: { _ in
+            Issue.record("Restoration should not request the network")
+            throw URLError(.notConnectedToInternet)
+        })
+        
+        let store = NewsStore(
+            loader: NewsFeedLoader(client: client),
+            snapshotStore: snapshotStore
+        )
+        
+        await store.restoreIfNeeded()
+        
+        let restoredFeed = try #require(store.feed)
+        let restoredArticle = try #require(restoredFeed.items.first)
+        
+        #expect(restoredFeed.items.count == 1)
+        #expect(restoredArticle.title == item.title)
+        #expect(restoredFeed.meta.totalRecords == snapshot.totalRecords)
+        #expect(restoredFeed.meta.timestamp == snapshot.exportTimestamp)
+        #expect(store.lastSuccessfulCheck == snapshot.lastSuccessfulCheck)
+        #expect(store.lastRestoreError == nil)
+    }
+    
+    @MainActor
+    @Test func missingSnapshotLeavesStoreEmptyWithoutError() async throws {
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("news-snapshot-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        
+        let snapshotStore = NewsFeedSnapshotStore(fileURL: fileURL)
+        let client = EMAClient(request: { _ in
+            Issue.record("Restoration should not request the network")
+            throw URLError(.notConnectedToInternet)
+        })
+        
+        let store = NewsStore(
+            loader: NewsFeedLoader(client: client),
+            snapshotStore: snapshotStore
+        )
+        
+        await store.restoreIfNeeded()
+        
+        #expect(store.feed == nil)
+        #expect(store.lastSuccessfulCheck == nil)
+        #expect(store.lastRestoreError == nil)
+    }
+    
+    @MainActor
+    @Test func corruptSnapshotLeavesStoreEmptyAndRecordsRestoreError() async throws {
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("news-snapshot-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        
+        let snapshotStore = NewsFeedSnapshotStore(fileURL: fileURL)
+        let client = EMAClient(request: { _ in
+            Issue.record("Restoration should not request the network")
+            throw URLError(.notConnectedToInternet)
+        })
+        
+        let store = NewsStore(
+            loader: NewsFeedLoader(client: client),
+            snapshotStore: snapshotStore
+        )
+        
+        try Data("not JSON".utf8).write(to: fileURL)
+        
+        await store.restoreIfNeeded()
+        
+        #expect(store.feed == nil)
+        #expect(store.lastSuccessfulCheck == nil)
+        #expect(store.lastRestoreError is DecodingError)
+    }
+    
+    @MainActor
+    @Test func restorationDoesNotRetryAfterMissingFile() async throws {
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("news-snapshot-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        
+        let snapshotStore = NewsFeedSnapshotStore(fileURL: fileURL)
+        let client = EMAClient(request: { _ in
+            Issue.record("Restoration should not request the network")
+            throw URLError(.notConnectedToInternet)
+        })
+        
+        let store = NewsStore(
+            loader: NewsFeedLoader(client: client),
+            snapshotStore: snapshotStore
+        )
+        
+        await store.restoreIfNeeded()
+        
+        #expect(store.feed == nil)
+        #expect(store.lastSuccessfulCheck == nil)
+        #expect(store.lastRestoreError == nil)
+        
+        try Data("not JSON".utf8).write(to: fileURL)
+        await store.restoreIfNeeded()
+        
+        #expect(store.lastRestoreError == nil)
+    }
+    
+    
+    @MainActor
+    @Test func restorationDoesNotReplaceDownloadedFeed() async throws {
+        let url = try #require(URL(string: "https://example.com/news"))
+        let json = """
+        {
+          "meta": {
+            "total_records": 1,
+            "timestamp": "2026-11-08T18:02:08Z"
+          },
+          "data": [
+            {
+              "title": "Example news",
+              "press_release": "Yes",
+              "related_medicine_referral": "",
+              "categories": "Veterinary; Human; ",
+              "topics": "",
+              "news_summary": "Example summary",
+              "first_published_date": "06/11/2026",
+              "last_updated_date": "",
+              "news_url": "https://www.ema.europa.eu/en/news/example"
+            }
+          ]
+        }
+        """
+        
+        let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
+        
+        let client = EMAClient(request: { _ in
+            (Data(json.utf8), response)
+        })
+        
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("news-snapshot-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL)}
+        
+        let snapshotStore = NewsFeedSnapshotStore(fileURL: fileURL)
+        let checkedAt = Date(timeIntervalSince1970: 1_000)
+        
+        let store = NewsStore(
+            loader: NewsFeedLoader(client: client),
+            now: { checkedAt },
+            snapshotStore: snapshotStore
+        )
+        
+        await store.refresh(from: url)
+        
+        let olderSnapshot = NewsFeedSnapshot(
+            items: [],
+            exportTimestamp: "2026-11-01T00:00:00Z",
+            totalRecords: 0,
+            lastSuccessfulCheck: checkedAt.addingTimeInterval(-3_600)
+        )
+        
+        let data = try JSONEncoder().encode(olderSnapshot)
+        try data.write(to: fileURL, options: .atomic)
+        
+        await store.restoreIfNeeded()
+        
+        #expect(store.feed?.items.first?.title == "Example news")
+        #expect(store.lastSuccessfulCheck == checkedAt)
+        #expect(store.lastRestoreError == nil)
+    }
 
 }

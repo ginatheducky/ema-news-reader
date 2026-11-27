@@ -7,8 +7,12 @@
 
 import Foundation
 
-struct NewsFeedSnapshotStore {
+actor NewsFeedSnapshotStore {
     let fileURL: URL
+    
+    init(fileURL: URL) {
+        self.fileURL = fileURL
+    }
     
     static func inApplicationSupport() throws -> NewsFeedSnapshotStore {
         let directory = try FileManager.default.url(

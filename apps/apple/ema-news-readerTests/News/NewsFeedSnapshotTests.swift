@@ -28,6 +28,7 @@ struct NewsFeedSnapshotTests {
         let snapshot = NewsFeedSnapshot(
             items: [item],
             exportTimestamp: "2026-11-08T18:02:08Z",
+            totalRecords: 2,
             lastSuccessfulCheck: Date(timeIntervalSince1970: 0)
         )
         
@@ -37,6 +38,7 @@ struct NewsFeedSnapshotTests {
         #expect(restored.schemaVersion == snapshot.schemaVersion)
         #expect(restored.exportTimestamp == snapshot.exportTimestamp)
         #expect(restored.lastSuccessfulCheck == snapshot.lastSuccessfulCheck)
+        #expect(restored.totalRecords == snapshot.totalRecords)
         #expect(restored.items.count == 1)
         
         let restoredArticle = try #require(restored.items.first)
@@ -49,7 +51,7 @@ struct NewsFeedSnapshotTests {
     
     
     @MainActor
-    @Test func rejectsUnsupportedSnapshotVersion() throws {
+    @Test func rejectsUnsupportedSnapshotVersion() async throws {
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("news-snapshot-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: fileURL) }
@@ -59,29 +61,30 @@ struct NewsFeedSnapshotTests {
             schemaVersion: 2,
             items: [],
             exportTimestamp: "2026-11-08T18:02:08Z",
+            totalRecords: 0,
             lastSuccessfulCheck: Date(timeIntervalSince1970: 0)
         )
         
-        try store.save(snapshot)
+        try await store.save(snapshot)
         
-        #expect(throws: NewsFeedSnapshotStore.SnapshotError.unsupportedVersion(2)) {
-            try store.load()
+        await #expect(throws: NewsFeedSnapshotStore.SnapshotError.unsupportedVersion(2)) {
+            try await store.load()
         }
     }
     
     @MainActor
-    @Test func returnsNilWhenSnapshotFileIsMissing() throws {
+    @Test func returnsNilWhenSnapshotFileIsMissing() async throws {
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("news-snapshot-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: fileURL) }
         
         let store = NewsFeedSnapshotStore(fileURL: fileURL)
-        let snapshot = try store.load()
+        let snapshot = try await store.load()
         #expect(snapshot == nil)
     }
     
     @MainActor
-    @Test func loadsSavedVersionOneSnapshot() throws {
+    @Test func loadsSavedVersionOneSnapshot() async throws {
         let item = NewsItem(
             title: "Older article",
             pressRelease: false,
@@ -103,12 +106,13 @@ struct NewsFeedSnapshotTests {
             schemaVersion: 1,
             items: [item],
             exportTimestamp: "2026-11-08T18:02:08Z",
+            totalRecords: 1,
             lastSuccessfulCheck: Date(timeIntervalSince1970: 0)
         )
         
-        try store.save(snapshot)
+        try await store.save(snapshot)
         
-        let loadedSnapshot = try store.load()
+        let loadedSnapshot = try await store.load()
         let restored = try #require(loadedSnapshot)
         
         #expect(restored.schemaVersion == snapshot.schemaVersion)
@@ -122,7 +126,7 @@ struct NewsFeedSnapshotTests {
     
     
     @MainActor
-    @Test func throwsWhenSnapshotFileContainsInvalidJSON() throws {
+    @Test func throwsWhenSnapshotFileContainsInvalidJSON() async throws {
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("news-snapshot-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: fileURL) }
@@ -130,14 +134,14 @@ struct NewsFeedSnapshotTests {
         try Data("not JSON".utf8).write(to: fileURL)
         let store = NewsFeedSnapshotStore(fileURL: fileURL)
         
-        #expect(throws: DecodingError.self) {
-            try store.load()
+        await #expect(throws: DecodingError.self) {
+            try await store.load()
         }
     }
     
     
     @MainActor
-    @Test func throwsWhenSnapshotParentDirectoryIsMissing() {
+    @Test func throwsWhenSnapshotParentDirectoryIsMissing() async {
         let missingDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("missing-\(UUID().uuidString)", isDirectory: true)
         let fileURL = missingDirectory.appendingPathComponent("news-snapshot.json")
@@ -148,16 +152,17 @@ struct NewsFeedSnapshotTests {
             schemaVersion: 1,
             items: [],
             exportTimestamp: "2026-11-08T18:02:08Z",
+            totalRecords: 1,
             lastSuccessfulCheck: Date(timeIntervalSince1970: 0)
         )
         
-        #expect(throws: CocoaError.self) {
-            try store.save(snapshot)
+        await #expect(throws: CocoaError.self) {
+            try await store.save(snapshot)
         }
     }
     
     @MainActor
-    @Test func keepsNewerSnapshotWhenOlderSnapshotIsSavedLater() throws {
+    @Test func keepsNewerSnapshotWhenOlderSnapshotIsSavedLater() async throws {
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("news-snapshot-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: fileURL) }
@@ -168,6 +173,7 @@ struct NewsFeedSnapshotTests {
             schemaVersion: 1,
             items: [],
             exportTimestamp: "2026-11-08T18:02:08Z",
+            totalRecords: 1,
             lastSuccessfulCheck: Date(timeIntervalSince1970: 300)
         )
         
@@ -175,20 +181,21 @@ struct NewsFeedSnapshotTests {
             schemaVersion: 1,
             items: [],
             exportTimestamp: "2026-11-08T18:02:08Z",
+            totalRecords: 1,
             lastSuccessfulCheck: Date(timeIntervalSince1970: 100)
         )
         
-        try store.save(newerSnapshot)
-        try store.save(olderSnapshot)
+        try await store.save(newerSnapshot)
+        try await store.save(olderSnapshot)
         
-        let loadedSnapshot = try store.load()
+        let loadedSnapshot = try await store.load()
         let restored = try #require(loadedSnapshot)
         
         #expect(restored.lastSuccessfulCheck == newerSnapshot.lastSuccessfulCheck)
     }
 
     @MainActor
-    @Test func freshSnapshotReplacesAcorruptJSONfile() throws {
+    @Test func freshSnapshotReplacesAcorruptJSONfile() async throws {
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("news-snapshot-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: fileURL) }
@@ -196,19 +203,20 @@ struct NewsFeedSnapshotTests {
         try Data("not JSON".utf8).write(to: fileURL)
         let store = NewsFeedSnapshotStore(fileURL: fileURL)
         
-        #expect(throws: DecodingError.self) {
-            try store.load()
+        await #expect(throws: DecodingError.self) {
+            try await store.load()
         }
         
         let snapshot = NewsFeedSnapshot(
             schemaVersion: 1,
             items: [],
             exportTimestamp: "2026-11-08T18:02:08Z",
+            totalRecords: 1,
             lastSuccessfulCheck: Date(timeIntervalSince1970: 0)
         )
-        try store.save(snapshot)
+        try await store.save(snapshot)
         
-        let loadedSnapshot = try store.load()
+        let loadedSnapshot = try await store.load()
         let restored = try #require(loadedSnapshot)
         
         #expect(restored.lastSuccessfulCheck == snapshot.lastSuccessfulCheck)
