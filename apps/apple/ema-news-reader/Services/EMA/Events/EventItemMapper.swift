@@ -14,41 +14,23 @@ enum EventItemMapper {
         }
         
         // live broadcast
-        let liveBroadcast: Bool
-        switch record.liveBroadcast {
-        case "Yes": liveBroadcast = true
-        case "No": liveBroadcast = false
-        default: return nil
+        guard let liveBroadcast = EMARecordParsing.parseYesNo(record.liveBroadcast) else {
+            return nil
         }
         
         // is online
-        let online: Bool
-        switch record.online {
-        case "Yes": online = true
-        case "No": online = false
-        default: return nil
+        guard let online = EMARecordParsing.parseYesNo(record.online) else {
+            return nil
         }
         
         // date formatter
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "dd/MM/yyyy"
+        let formatter = EMARecordParsing.makeDateFormatter()
         
-        guard let publishedDate = parseDate(record.firstPublishedDate, using: formatter) else {
+        guard let publishedDate = EMARecordParsing.parseDate(record.firstPublishedDate, using: formatter) else {
             return nil
         }
         
         let scheduleText = record.dateStartEndDates
-        
-        func parseDate(_ value: String, using formatter: DateFormatter) -> Date? {
-            guard let date = formatter.date(from: value),
-                  formatter.string(from: date) == value else {
-                return nil
-            }
-            return date
-        }
         
         return EventItem(
             title: record.title,
@@ -57,7 +39,7 @@ enum EventItemMapper {
             online: online,
             location: record.location.isEmpty ? nil : record.location,
             firstPublishedDate: publishedDate,
-            lastUpdatedDate: parseDate(record.lastUpdatedDate, using: formatter),
+            lastUpdatedDate: EMARecordParsing.parseDate(record.lastUpdatedDate, using: formatter),
             eventURL: url
         )
     }

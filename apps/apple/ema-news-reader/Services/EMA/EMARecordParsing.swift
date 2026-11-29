@@ -28,4 +28,36 @@ enum EMARecordParsing {
         
         return url
     }
+    
+    static func parseDate(_ value: String, using formatter: DateFormatter) -> Date? {
+        guard let date = formatter.date(from: value),
+              formatter.string(from: date) == value else {
+            return nil
+        }
+        return date
+    }
+    
+    static func splitList(_ value: String) -> [String] {
+        value.split(separator: ";")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+    
+    static func makeDateFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "dd/MM/yyyy"
+        
+        return formatter
+    }
+    
+    static func parseYesNo(_ value: String) -> Bool? {
+        switch value {
+        case "Yes": return true
+        case "No": return false
+        default: return nil
+        }
+    }
 }

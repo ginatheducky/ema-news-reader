@@ -14,35 +14,17 @@ enum GuidelineItemMapper {
         }
         
         // date formatter
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "dd/MM/yyyy"
+        let formatter = EMARecordParsing.makeDateFormatter()
         
-        guard let publishedDate = parseDate(record.firstPublishedDate, using: formatter) else {
+        guard let publishedDate = EMARecordParsing.parseDate(record.firstPublishedDate, using: formatter) else {
             return nil
-        }
-        
-        func splitList(_ value: String) -> [String] {
-            value.split(separator: ";")
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-        }
-        
-        func parseDate(_ value: String, using formatter: DateFormatter) -> Date? {
-            guard let date = formatter.date(from: value),
-                  formatter.string(from: date) == value else {
-                return nil
-            }
-            return date
         }
         
         return GuidelineItem(
             title: record.title,
-            category: splitList(record.category),
+            category: EMARecordParsing.splitList(record.category),
             firstPublishedDate: publishedDate,
-            lastUpdatedDate: parseDate(record.lastUpdatedDate, using: formatter),
+            lastUpdatedDate: EMARecordParsing.parseDate(record.lastUpdatedDate, using: formatter),
             guidelineURL: url
         )
     }
