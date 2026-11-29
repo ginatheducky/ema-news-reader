@@ -701,5 +701,108 @@ struct NewsStoreTests {
         #expect(store.lastSuccessfulCheck == checkedAt)
         #expect(store.lastRestoreError == nil)
     }
+    
+    @MainActor
+    @Test func refreshWinsWhenRestorationFinishesLater() async throws {
+        let url = try #require(URL(string: "https://example.com/news"))
+        let json = """
+        {
+          "meta": {
+            "total_records": 1,
+            "timestamp": "2026-11-08T18:02:08Z"
+          },
+          "data": [
+            {
+              "title": "Example news",
+              "press_release": "Yes",
+              "related_medicine_referral": "",
+              "categories": "Veterinary; Human; ",
+              "topics": "",
+              "news_summary": "Example summary",
+              "first_published_date": "06/11/2026",
+              "last_updated_date": "",
+              "news_url": "https://www.ema.europa.eu/en/news/example"
+            }
+          ]
+        }
+        """
+        
+        let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
+        
+        let client = EMAClient(request: { _ in
+            (Data(json.utf8), response)
+        })
 
+        let snapshotStore = ControlledNewsSnapshotStore()
+        let checkedAt = Date(timeIntervalSince1970: 1_000)
+        
+        let store = NewsStore(
+            loader: NewsFeedLoader(client: client),
+            now: { checkedAt },
+            snapshotStore: snapshotStore
+        )
+        
+        let olderSnapshot = NewsFeedSnapshot(
+            items: [],
+            exportTimestamp: "2026-11-01T00:00:00Z",
+            totalRecords: 0,
+            lastSuccessfulCheck: checkedAt.addingTimeInterval(-3_600)
+        )
+        
+        let restoration = Task {
+            await store.restoreIfNeeded()
+        }
+        
+        await snapshotStore.waitUntilLoadingStarts()
+        await store.refresh(from: url)
+        
+        await snapshotStore.finishLoading(with: olderSnapshot)
+        await restoration.value
+        
+        let article = store.feed?.items.first
+        
+        #expect(article?.title == "Example news")
+        #expect(store.lastSuccessfulCheck == checkedAt)
+        #expect(store.lastError == nil)
+        #expect(store.lastRestoreError == nil)
+        
+    }
+
+}
+
+private actor ControlledNewsSnapshotStore: NewsFeedSnapshotStoring {
+    private var loadContinuation: CheckedContinuation<NewsFeedSnapshot?, Never>?
+    private var hasStartedLoading = false
+    private var startedContinuation: CheckedContinuation<Void, Never>?
+    
+    func load() async throws -> NewsFeedSnapshot? {
+        await withCheckedContinuation { continuation in
+            loadContinuation = continuation
+            hasStartedLoading = true
+            startedContinuation?.resume()
+            startedContinuation = nil
+        }
+    }
+    
+    func save(_ snapshot: NewsFeedSnapshot) async throws {
+        // This fake does not write files.
+    }
+    
+    func finishLoading(with snapshot: NewsFeedSnapshot?) {
+        loadContinuation?.resume(returning: snapshot)
+        loadContinuation = nil
+    }
+    
+    func waitUntilLoadingStarts() async {
+        guard !hasStartedLoading else { return }
+        
+        await withCheckedContinuation { continuation in
+            startedContinuation = continuation
+        }
+    }
 }

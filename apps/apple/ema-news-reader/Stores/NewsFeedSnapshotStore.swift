@@ -7,7 +7,12 @@
 
 import Foundation
 
-actor NewsFeedSnapshotStore {
+protocol NewsFeedSnapshotStoring: Actor {
+    func load() async throws -> NewsFeedSnapshot?
+    func save(_ snapshot: NewsFeedSnapshot) async throws
+}
+
+actor NewsFeedSnapshotStore: NewsFeedSnapshotStoring {
     let fileURL: URL
     
     init(fileURL: URL) {

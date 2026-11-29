@@ -22,12 +22,12 @@ final class NewsStore {
     private let now: () -> Date
     private var hasAttemptedRestore = false
     
-    private let snapshotStore: NewsFeedSnapshotStore?
+    private let snapshotStore: (any NewsFeedSnapshotStoring)?
     
     init(
         loader: NewsFeedLoader,
         now: @escaping () -> Date = { Date() },
-        snapshotStore: NewsFeedSnapshotStore? = nil
+        snapshotStore: (any NewsFeedSnapshotStoring)? = nil
     ) {
         self.loader = loader
         self.now = now

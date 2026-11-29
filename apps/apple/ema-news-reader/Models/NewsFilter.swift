@@ -81,7 +81,10 @@ struct NewsFilter {
         }
         
         return filteredItems.sorted(by: { first, second in
-            first.firstPublishedDate > second.firstPublishedDate
+            let firstDate = first.lastUpdatedDate ?? first.firstPublishedDate
+            let secondDate = second.lastUpdatedDate ?? second.firstPublishedDate
+            
+            return firstDate > secondDate
         })
     }
 }

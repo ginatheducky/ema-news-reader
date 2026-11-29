@@ -17,25 +17,42 @@ struct NewsCard: View {
                 if !item.categories.isEmpty {
                     Text(item.categories.joined(separator: " · "))
                         .font(.subheadline)
-                    
-                    Text("|")
-                        .font(.subheadline)
                 }
+                
+            }
+            
+            Text(item.title)
+                .font(.headline)
+            
+            HStack {
+                Label("Published", systemImage: "calendar")
                 
                 Text(item.firstPublishedDate, format: Date.FormatStyle(
                     date: .abbreviated,
                     time: .omitted,
                     timeZone: .gmt)
                 )
-                .font(.subheadline)
             }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
             
-            Text(item.title)
-                .font(.headline)
+            if let updatedDate = item.lastUpdatedDate {
+                HStack {
+                    Label("Updated", systemImage: "arrow.triangle.2.circlepath")
+                    
+                    Text(updatedDate, format: Date.FormatStyle(
+                        date: .abbreviated,
+                        time: .omitted,
+                        timeZone: .gmt)
+                    )
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            }
             
             if !item.topics.isEmpty {
                 Text("Topics: \(item.topics.joined(separator: " · "))")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
         }
