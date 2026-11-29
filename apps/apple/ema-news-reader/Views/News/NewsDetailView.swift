@@ -23,7 +23,7 @@ struct NewsDetailView: View {
                     .accessibilityAddTraits(.isHeader)
                 
                 HStack {
-                    Text("Published:")
+                    Label("Published", systemImage: "calendar")
                     
                     Text(item.firstPublishedDate, format: Date.FormatStyle(
                         date: .abbreviated,
@@ -34,11 +34,11 @@ struct NewsDetailView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 
-                if let rawDate = item.lastUpdatedDate {
+                if let updatedDate = item.lastUpdatedDate {
                     HStack {
-                        Text("Updated:")
+                        Label("Updated", systemImage: "arrow.triangle.2.circlepath")
                         
-                        Text(rawDate, format: Date.FormatStyle(
+                        Text(updatedDate, format: Date.FormatStyle(
                             date: .abbreviated,
                             time: .omitted,
                             timeZone: .gmt)

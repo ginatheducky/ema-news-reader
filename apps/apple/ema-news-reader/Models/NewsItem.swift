@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct NewsItem {
+nonisolated struct NewsItem: Codable, Sendable {
     let title: String
     let pressRelease: Bool
     let relatedMedicineReferral: [String]

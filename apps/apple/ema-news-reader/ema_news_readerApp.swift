@@ -20,9 +20,19 @@ struct ema_news_readerApp: App {
     
     init() {
         let client = EMAClient()
+        let snapshotStore: NewsFeedSnapshotStore?
+        
+        do {
+            // assgin the result of try NewsFeedSnapshotStore.inApplicationSupport()
+            snapshotStore = try NewsFeedSnapshotStore.inApplicationSupport()
+        } catch {
+            snapshotStore = nil
+            print("Could not configure News snapshot strage: \(error)")
+        }
         
         _newsStore = State(initialValue: NewsStore(
-            loader: NewsFeedLoader(client: client)
+            loader: NewsFeedLoader(client: client),
+            snapshotStore: snapshotStore
         ))
         _eventsStore = State(initialValue: EventsStore(
             loader: EventsFeedLoader(client: client)
@@ -41,6 +51,7 @@ struct ema_news_readerApp: App {
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     guard phase == .active else { return }
                     Task {
+                        await newsStore.restoreIfNeeded() // restore saved news before deciding whether to refresh
                         await refreshFeedsIfNeeded()
                     }
                 }
